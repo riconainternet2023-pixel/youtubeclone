@@ -1,0 +1,570 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum Tier {
+  FREE
+  PREMIUM
+  VIP
+}
+
+enum AccessLevel {
+  PUBLIC
+  PREMIUM
+  VIP
+}
+
+enum ContentStatus {
+  DRAFT
+  PROCESSING
+  PUBLISHED
+  SCHEDULED
+  ARCHIVED
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REFUNDED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  PIX
+  CREDIT_CARD
+  BOLETO
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+  TRIAL
+}
+
+enum AdType {
+  BANNER_TOP
+  BANNER_FOOTER
+  SIDEBAR
+  IN_FEED
+  PRE_ROLL
+  MID_ROLL
+  POST_ROLL
+  OVERLAY
+}
+
+enum UploadStatus {
+  UPLOADING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id                String       @id @default(cuid())
+  email             String       @unique
+  passwordHash      String
+  name              String
+  avatarUrl         String?
+  role              Role         @default(USER)
+  tier              Tier         @default(FREE)
+  isBanned          Boolean      @default(false)
+  banReason         String?
+  twoFactorEnabled  Boolean      @default(false)
+  twoFactorSecret   String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  sessions          Session[]
+  subscriptions     Subscription[]
+  payments          Payment[]
+  comments          Comment[]
+  commentLikes      CommentLike[]
+  videoLikes        VideoLike[]
+  favorites         Favorite[]
+  watchHistory      WatchHistory[]
+  auditLogs         AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model Plan {
+  id                   String        @id @default(cuid())
+  name                 String
+  slug                 String        @unique
+  description          String?
+  price                Decimal       @db.Decimal(10, 2)
+  intervalMonths       Int           @default(1)
+  tier                 Tier          @default(PREMIUM)
+  features             String[]      // Array of feature descriptions
+  isActive             Boolean       @default(true)
+  isPopular            Boolean       @default(false)
+  mercadopagoPlanId    String?
+  sortOrder            Int           @default(0)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  subscriptions        Subscription[]
+  payments             Payment[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                       String             @id @default(cuid())
+  userId                   String
+  planId                   String
+  status                   SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart       DateTime           @default(now())
+  currentPeriodEnd         DateTime
+  cancelAtPeriodEnd        Boolean            @default(false)
+  mercadopagoPreapprovalId String?
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+
+  user                     User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan                     Plan               @relation(fields: [planId], references: [id])
+  payments                 Payment[]
+
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                   String        @id @default(cuid())
+  userId               String
+  planId               String
+  subscriptionId       String?
+  amount               Decimal       @db.Decimal(10, 2)
+  status               PaymentStatus @default(PENDING)
+  paymentMethod        PaymentMethod @default(PIX)
+  mercadopagoPaymentId String?       @unique
+  qrCode               String?       @db.Text
+  qrCodeBase64         String?       @db.Text
+  ticketUrl            String?
+  errorMessage         String?
+  paidAt               DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan                 Plan          @relation(fields: [planId], references: [id])
+  subscription         Subscription? @relation(fields: [subscriptionId], references: [id])
+
+  @@map("payments")
+}
+
+model Channel {
+  id               String       @id @default(cuid())
+  name             String
+  slug             String       @unique
+  description      String?      @db.Text
+  avatarUrl        String?
+  bannerUrl        String?
+  isVerified       Boolean      @default(false)
+  isOfficial       Boolean      @default(true)
+  subscriberCount  Int          @default(0)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  videos           Video[]
+  galleries        Gallery[]
+  playlists        Playlist[]
+
+  @@map("channels")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  icon        String?
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  videos      Video[]
+
+  @@map("categories")
+}
+
+model Tag {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  slug      String     @unique
+  createdAt DateTime   @default(now())
+
+  videos    VideoTag[]
+
+  @@map("tags")
+}
+
+model Video {
+  id             String          @id @default(cuid())
+  channelId      String
+  categoryId     String?
+  title          String
+  slug           String          @unique
+  description    String?         @db.Text
+  duration       Int             @default(0) // in seconds
+  resolution     String?         // e.g. "1080p", "4K"
+  accessLevel    AccessLevel     @default(PUBLIC)
+  status         ContentStatus   @default(PUBLISHED)
+  scheduledFor   DateTime?
+  isShort        Boolean         @default(false)
+  isFeatured     Boolean         @default(false)
+  videoUrl       String          // MP4 or main storage URL
+  hlsUrl         String?         // .m3u8 playlist URL
+  viewsCount     Int             @default(0)
+  likesCount     Int             @default(0)
+  dislikesCount  Int             @default(0)
+  commentsCount  Int             @default(0)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  channel        Channel         @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  category       Category?       @relation(fields: [categoryId], references: [id])
+  thumbnails     VideoThumbnail[]
+  resolutions    VideoResolution[]
+  tags           VideoTag[]
+  comments       Comment[]
+  likes          VideoLike[]
+  favorites      Favorite[]
+  history        WatchHistory[]
+  playlistItems  PlaylistItem[]
+
+  @@map("videos")
+}
+
+model VideoThumbnail {
+  id           String   @id @default(cuid())
+  videoId      String
+  storageKey   String
+  url          String
+  width        Int      @default(1280)
+  height       Int      @default(720)
+  format       String   @default("webp")
+  isPrimary    Boolean  @default(false)
+  generatedAt  DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  video        Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@map("video_thumbnails")
+}
+
+model VideoResolution {
+  id             String   @id @default(cuid())
+  videoId        String
+  label          String   // e.g. "1080p", "720p", "480p"
+  width          Int
+  height         Int
+  bitrate        Int?
+  url            String
+  isHlsPlaylist  Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  video          Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@map("video_resolutions")
+}
+
+model VideoTag {
+  videoId   String
+  tagId     String
+
+  video     Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  tag       Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([videoId, tagId])
+  @@map("video_tags")
+}
+
+model Gallery {
+  id          String         @id @default(cuid())
+  channelId   String
+  title       String
+  slug        String         @unique
+  description String?        @db.Text
+  accessLevel AccessLevel    @default(PUBLIC)
+  coverUrl    String?
+  viewCount   Int            @default(0)
+  isPublished Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  channel     Channel        @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  images      GalleryImage[]
+
+  @@map("galleries")
+}
+
+model GalleryImage {
+  id         String   @id @default(cuid())
+  galleryId  String
+  storageKey String
+  url        String
+  title      String?
+  width      Int      @default(1920)
+  height     Int      @default(1080)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  gallery    Gallery  @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+
+  @@map("gallery_images")
+}
+
+model Playlist {
+  id          String         @id @default(cuid())
+  channelId   String
+  title       String
+  slug        String         @unique
+  description String?
+  isPublic    Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  channel     Channel        @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  items       PlaylistItem[]
+
+  @@map("playlists")
+}
+
+model PlaylistItem {
+  id         String   @id @default(cuid())
+  playlistId String
+  videoId    String
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  video      Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, videoId])
+  @@map("playlist_items")
+}
+
+model Comment {
+  id          String        @id @default(cuid())
+  videoId     String
+  userId      String
+  parentId    String?
+  content     String        @db.Text
+  isPinned    Boolean       @default(false)
+  isHidden    Boolean       @default(false)
+  likesCount  Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  video       Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent      Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     Comment[]     @relation("CommentReplies")
+  likes       CommentLike[]
+
+  @@map("comments")
+}
+
+model CommentLike {
+  id        String   @id @default(cuid())
+  commentId String
+  userId    String
+  isLike    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
+  @@map("comment_likes")
+}
+
+model VideoLike {
+  id        String   @id @default(cuid())
+  videoId   String
+  userId    String
+  isLike    Boolean  @default(true) // true = like, false = dislike
+  createdAt DateTime @default(now())
+
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, userId])
+  @@map("video_likes")
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  videoId   String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@map("favorites")
+}
+
+model WatchHistory {
+  id              String   @id @default(cuid())
+  userId          String
+  videoId         String
+  progressSeconds Int      @default(0)
+  completed       Boolean  @default(false)
+  lastWatchedAt   DateTime @default(now())
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video           Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@map("watch_history")
+}
+
+model AdCampaign {
+  id                 String         @id @default(cuid())
+  title              String
+  clientName         String?
+  type               AdType         @default(BANNER_TOP)
+  mediaUrl           String
+  linkUrl            String
+  startTimeSeconds   Int            @default(0) // For video ads (mid-roll)
+  skipAfterSeconds   Int            @default(5) // For video ads
+  maxImpressions     Int            @default(10000)
+  currentImpressions Int            @default(0)
+  currentClicks      Int            @default(0)
+  isActive           Boolean        @default(true)
+  startDate          DateTime       @default(now())
+  endDate            DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  impressions        AdImpression[]
+  clicks             AdClick[]
+
+  @@map("ad_campaigns")
+}
+
+model AdImpression {
+  id           String     @id @default(cuid())
+  adCampaignId String
+  userId       String?
+  ipAddress    String?
+  createdAt    DateTime   @default(now())
+
+  campaign     AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@map("ad_impressions")
+}
+
+model AdClick {
+  id           String     @id @default(cuid())
+  adCampaignId String
+  userId       String?
+  ipAddress    String?
+  createdAt    DateTime   @default(now())
+
+  campaign     AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+
+  @@map("ad_clicks")
+}
+
+model MediaUpload {
+  id               String                 @id @default(cuid())
+  originalName     String
+  internalKey      String                 @unique
+  mimeType         String
+  fileSize         BigInt                 @default(0)
+  bucket           String                 @default("cineflow-media")
+  accessLevel      AccessLevel            @default(PUBLIC)
+  status           UploadStatus           @default(UPLOADING)
+  isDeleted        Boolean                @default(false)
+  deletedAt        DateTime?
+  uploadSessionId  String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  processingJobs   MediaProcessingJob[]
+
+  @@map("media_uploads")
+}
+
+model MediaProcessingJob {
+  id             String       @id @default(cuid())
+  mediaUploadId  String?
+  videoId        String?
+  jobType        String       // "THUMBNAILS", "HLS_TRANSCODE", "METADATA"
+  progress       Int          @default(0) // 0-100
+  status         UploadStatus @default(PROCESSING)
+  errorLog       String?      @db.Text
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  mediaUpload    MediaUpload? @relation(fields: [mediaUploadId], references: [id], onDelete: Cascade)
+
+  @@map("media_processing_jobs")
+}
+
+model SiteSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String   @db.Text
+  group       String   @default("general") // "general", "branding", "wasabi", "mercadopago", "seo"
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("site_settings")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  details   String?  @db.Text
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+model WebhookLog {
+  id         String   @id @default(cuid())
+  provider   String   // "mercadopago", "wasabi"
+  eventType  String
+  payload    String   @db.Text
+  processed  Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@map("webhook_logs")
+}

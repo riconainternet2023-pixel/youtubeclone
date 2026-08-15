@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cineflow_app
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    environment:
+      - DATABASE_URL=postgresql://cineflow:cineflow_secret@postgres:5432/cineflow_db?schema=public
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=cineflow_super_secret_jwt_key_98374982374928374928374923
+      - JWT_REFRESH_SECRET=cineflow_refresh_secret_key_82374928374928374
+      - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - WASABI_ACCESS_KEY=${WASABI_ACCESS_KEY:-WASABI_ACCESS_KEY_SAMPLE}
+      - WASABI_SECRET_KEY=${WASABI_SECRET_KEY:-WASABI_SECRET_KEY_SAMPLE}
+      - WASABI_BUCKET=${WASABI_BUCKET:-cineflow-media}
+      - WASABI_REGION=${WASABI_REGION:-us-east-1}
+      - WASABI_ENDPOINT=${WASABI_ENDPOINT:-https://s3.wasabisys.com}
+      - WASABI_PUBLIC_URL=${WASABI_PUBLIC_URL:-https://s3.wasabisys.com/cineflow-media}
+      - MERCADOPAGO_ACCESS_TOKEN=${MERCADOPAGO_ACCESS_TOKEN:-TEST-0000000000000000}
+      - MERCADOPAGO_PUBLIC_KEY=${MERCADOPAGO_PUBLIC_KEY:-TEST-00000000-0000-0000}
+      - MERCADOPAGO_WEBHOOK_SECRET=${MERCADOPAGO_WEBHOOK_SECRET:-test_secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - cineflow_net
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: cineflow_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cineflow
+      POSTGRES_PASSWORD: cineflow_secret
+      POSTGRES_DB: cineflow_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U cineflow -d cineflow_db']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cineflow_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: cineflow_redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    networks:
+      - cineflow_net
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  cineflow_net:
+    driver: bridge
